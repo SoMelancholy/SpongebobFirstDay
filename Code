@@ -1,0 +1,89 @@
+#include <Servo.h>
+
+Servo spongeServo;     // Servo 1: SpongeBob pops up
+Servo squidwardServo;  // Servo 2: Squidward rises
+Servo krabsServo;      // Servo 3: Krabs and crowd
+Servo jawServo;        // Servo 4: Squidward's jaw
+
+const int signPin   = 2;
+const int matPin    = 4;
+const int bellPin   = 7;
+const int grillPin  = 8;
+const int ticketPin = 11;
+const int ledPin    = 13;
+
+const int spongeRest = 180;  const int spongeUp = 0;
+const int squidRest  = 90;   const int squidUp  = 180;
+const int krabsRest  = 0;    const int krabsUp  = 90;
+const int jawClosed  = 180;  const int jawDrop  = 90;
+
+const unsigned long crowdUpTime = 10000;
+bool crowdIsUp = false;
+unsigned long crowdUpStart = 0;
+int lastBellState = HIGH;
+
+void setup() {
+  pinMode(signPin, INPUT_PULLUP);
+  pinMode(matPin, INPUT_PULLUP);
+  pinMode(bellPin, INPUT_PULLUP);
+  pinMode(grillPin, INPUT_PULLUP);
+  pinMode(ticketPin, INPUT_PULLUP);
+  pinMode(ledPin, OUTPUT);
+
+  spongeServo.attach(3);
+  squidwardServo.attach(5);
+  krabsServo.attach(6);
+  jawServo.attach(9);
+
+  spongeServo.write(spongeRest);
+  squidwardServo.write(squidRest);
+  krabsServo.write(krabsRest);
+  jawServo.write(jawClosed);
+}
+
+void loop() {
+  // 1. Sign: HIGH means the sign was lifted off the copper
+  if (digitalRead(signPin) == HIGH) {
+    spongeServo.write(spongeUp);
+  } else {
+    spongeServo.write(spongeRest);
+  }
+
+  // 2. Register mat: LOW means SpongeBob is on the mat
+  if (digitalRead(matPin) == LOW) {
+    squidwardServo.write(squidUp);
+  } else {
+    squidwardServo.write(squidRest);
+  }
+
+  // 3. Bell: one click, crowd stays up for 10 seconds
+  int bellState = digitalRead(bellPin);
+  if (bellState == LOW && lastBellState == HIGH && !crowdIsUp) {
+    krabsServo.write(krabsUp);
+    crowdIsUp = true;
+    crowdUpStart = millis();
+  }
+  lastBellState = bellState;
+
+  if (crowdIsUp && millis() - crowdUpStart >= crowdUpTime) {
+    krabsServo.write(krabsRest);
+    crowdIsUp = false;
+  }
+
+  // 4. Grill: LED on while the circuit is completed
+  if (digitalRead(grillPin) == LOW) {
+    digitalWrite(ledPin, HIGH);
+  } else {
+    digitalWrite(ledPin, LOW);
+  }
+
+  // 5. Ticket: jaw drops while the ticket is in the slot
+  if (digitalRead(ticketPin) == LOW) {
+    jawServo.write(jawDrop);
+  } else {
+    jawServo.write(jawClosed);
+  }
+
+  delay(20);
+}
+// END OF SKETCH

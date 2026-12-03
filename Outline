@@ -1,0 +1,193 @@
+/*
+  ============================================================
+  SpongeBob's First Day  -  Once Upon An Arduino
+  Media & Technology Foundations  -  Team Longhorns
+  Teammates: Sumit Kalaimani, Kaden Hammond
+  ============================================================
+
+  WHAT THIS DOES
+  An interactive cardboard Krusty Krab retells SpongeBob's first day.
+  Every interaction is a COPPER TAPE SWITCH: two separate copper pads
+  sit in the enclosure (one wired to an Arduino pin, one wired to GND).
+  A cardboard piece with copper tape on its underside bridges the two
+  pads, which connects the pin to GND. The Arduino reads that and
+  moves a servo or lights an LED.
+
+  THE FIVE INTERACTIONS
+  1. Help Wanted sign rests on copper tape. LIFTING the sign breaks the
+     circuit and SpongeBob pops up (Servo 1).
+  2. Place SpongeBob on the register mat. Squidward rises (Servo 2).
+  3. Click the order bell once. Mr. Krabs and the fish crowd rise for
+     10 seconds, then drop (Servo 3).
+  4. Place the grill piece on the grill pad. The flame LED lights.
+  5. Place the final ticket in the window slot. Squidward's jaw
+     drops (Servo 4).
+
+  PIN MAP
+  Copper tape pads (the other pad of each pair goes to GND):
+    D2  = Help Wanted sign pad
+    D4  = Register mat pad
+    D7  = Order bell pad
+    D8  = Grill pad
+    D11 = Final ticket pad
+  Servo signal wires:
+    D3  = Servo 1 (SpongeBob pop-up)
+    D5  = Servo 2 (Squidward rises)
+    D6  = Servo 3 (Krabs and crowd)
+    D9  = Servo 4 (Squidward's jaw)
+  LED (on a mini breadboard, through a 220 ohm resistor):
+    D13 = Grill flame LED
+
+  HOW THE COPPER SWITCHES READ
+  Each pad pin uses INPUT_PULLUP, so the Arduino holds the pin HIGH
+  by itself. When copper bridges the pads, the pin is pulled to GND
+  and reads LOW. No external resistors are needed.
+    LOW  = circuit complete (a piece is touching the pads)
+    HIGH = circuit open     (nothing is touching the pads)
+  Interaction 1 is the opposite: the sign is already on the pads,
+  so HIGH (open) means the sign was lifted.
+*/
+
+#include <Servo.h>  // Arduino's built-in servo library
+
+// ------------------------------------------------------------
+// SERVO OBJECTS: one per servo
+// ------------------------------------------------------------
+Servo spongeServo;     // Servo 1: SpongeBob pops up when the sign is lifted
+Servo squidwardServo;  // Servo 2: Squidward rises when SpongeBob is on the mat
+Servo krabsServo;      // Servo 3: Mr. Krabs + fish crowd rise on the bell click
+Servo jawServo;        // Servo 4: Squidward's jaw drops when the ticket is placed
+
+// ------------------------------------------------------------
+// INPUT PINS: each connects to one copper tape pad
+// ------------------------------------------------------------
+const int signPin   = 2;   // Help Wanted sign pad
+const int matPin    = 4;   // Register mat pad
+const int bellPin   = 7;   // Order bell pad
+const int grillPin  = 8;   // Grill pad
+const int ticketPin = 11;  // Final ticket pad
+
+// ------------------------------------------------------------
+// OUTPUT PIN: flame LED on the mini breadboard
+// ------------------------------------------------------------
+const int ledPin = 13;
+
+// ------------------------------------------------------------
+// SERVO ANGLES (0 to 180 degrees)
+// "Rest" is the hidden/closed position, "Up" or "Drop" is the
+// revealed position. To reverse a servo's direction, swap its two
+// numbers. Negative angles are not allowed.
+// ------------------------------------------------------------
+const int spongeRest = 180;  const int spongeUp = 0;    // SpongeBob hidden / popped up
+const int squidRest  = 90;   const int squidUp  = 180;  // Squidward hidden / risen
+const int krabsRest  = 0;    const int krabsUp  = 90;   // Crowd hidden / standing
+const int jawClosed  = 180;  const int jawDrop  = 90;   // Jaw closed / dropped
+
+// ------------------------------------------------------------
+// BELL TIMING: one click raises the crowd for a fixed time
+// ------------------------------------------------------------
+const unsigned long crowdUpTime = 10000;  // how long the crowd stays up (milliseconds, 10000 = 10 s)
+bool crowdIsUp = false;                   // true while the crowd is standing
+unsigned long crowdUpStart = 0;           // millis() value when the crowd came up
+int lastBellState = HIGH;                 // previous bell reading, used to detect a NEW click
+
+// ============================================================
+// setup() runs once when the Arduino powers on
+// ============================================================
+void setup() {
+  // Copper pad pins: INPUT_PULLUP keeps them HIGH until copper bridges them to GND
+  pinMode(signPin, INPUT_PULLUP);
+  pinMode(matPin, INPUT_PULLUP);
+  pinMode(bellPin, INPUT_PULLUP);
+  pinMode(grillPin, INPUT_PULLUP);
+  pinMode(ticketPin, INPUT_PULLUP);
+
+  // The LED pin sends power out, so it is an OUTPUT
+  pinMode(ledPin, OUTPUT);
+
+  // Connect each servo object to its signal pin
+  spongeServo.attach(3);
+  squidwardServo.attach(5);
+  krabsServo.attach(6);
+  jawServo.attach(9);
+
+  // Start every servo in its hidden / closed position
+  spongeServo.write(spongeRest);
+  squidwardServo.write(squidRest);
+  krabsServo.write(krabsRest);
+  jawServo.write(jawClosed);
+}
+
+// ============================================================
+// loop() runs over and over, checking each interaction in turn
+// ============================================================
+void loop() {
+
+  // ----------------------------------------------------------
+  // INTERACTION 1: Help Wanted sign
+  // The sign rests on the copper pads (LOW). When the user lifts
+  // it off, the circuit opens (HIGH) and SpongeBob pops up.
+  // ----------------------------------------------------------
+  if (digitalRead(signPin) == HIGH) {
+    spongeServo.write(spongeUp);    // sign lifted: SpongeBob pops up
+  } else {
+    spongeServo.write(spongeRest);  // sign on the pad: SpongeBob hidden
+  }
+
+  // ----------------------------------------------------------
+  // INTERACTION 2: Register mat
+  // SpongeBob's copper-bottomed figure bridges the mat pads (LOW),
+  // which makes Squidward rise behind the counter.
+  // ----------------------------------------------------------
+  if (digitalRead(matPin) == LOW) {
+    squidwardServo.write(squidUp);    // SpongeBob on the mat: Squidward rises
+  } else {
+    squidwardServo.write(squidRest);  // mat empty: Squidward hides
+  }
+
+  // ----------------------------------------------------------
+  // INTERACTION 3: Order bell (single click)
+  // We only react at the moment the bell goes from "not pressed"
+  // (HIGH) to "pressed" (LOW). Holding the bell does nothing extra,
+  // and clicks during the 10 second window are ignored.
+  // ----------------------------------------------------------
+  int bellState = digitalRead(bellPin);
+
+  if (bellState == LOW && lastBellState == HIGH && !crowdIsUp) {
+    krabsServo.write(krabsUp);   // lunch rush! crowd and Mr. Krabs rise
+    crowdIsUp = true;            // remember the crowd is up
+    crowdUpStart = millis();     // start the 10 second timer
+  }
+  lastBellState = bellState;     // remember this reading for the next loop
+
+  // After 10 seconds, lower the crowd (millis() keeps counting without
+  // pausing the code, so the other interactions still work)
+  if (crowdIsUp && (millis() - crowdUpStart >= crowdUpTime)) {
+    krabsServo.write(krabsRest);
+    crowdIsUp = false;
+  }
+
+  // ----------------------------------------------------------
+  // INTERACTION 4: Grill
+  // While the grill piece bridges the pads (LOW), the flame LED
+  // is on at full brightness. Otherwise it is off.
+  // ----------------------------------------------------------
+  if (digitalRead(grillPin) == LOW) {
+    digitalWrite(ledPin, HIGH);
+  } else {
+    digitalWrite(ledPin, LOW);
+  }
+
+  // ----------------------------------------------------------
+  // INTERACTION 5: Final ticket
+  // The ticket's copper edge bridges the slot pads (LOW) and
+  // Squidward's jaw drops. Removing the ticket closes it again.
+  // ----------------------------------------------------------
+  if (digitalRead(ticketPin) == LOW) {
+    jawServo.write(jawDrop);
+  } else {
+    jawServo.write(jawClosed);
+  }
+
+  delay(20);  // short pause so the loop does not run faster than needed
+}
